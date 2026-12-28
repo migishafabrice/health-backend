@@ -1,30 +1,49 @@
 from datetime import date, datetime
 from typing import Optional
-from pydantic import BaseModel, Field
+
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class UserRegister(BaseModel):
     username: str = Field(..., min_length=3, max_length=255)
-    password: str = Field(..., min_length=6)
-    nickname: Optional[str] = None
-    function: Optional[str] = None
-    address: Optional[str] = None
+    password: str = Field(..., min_length=8, max_length=128)
+    nickname: Optional[str] = Field(default=None, max_length=255)
+    function: Optional[str] = Field(default=None, max_length=100)
+    address: Optional[str] = Field(default=None, max_length=500)
     dob: Optional[date] = None
-    sex: Optional[str] = None
+    sex: Optional[str] = Field(default=None, max_length=30)
     first_diagnosis_date: Optional[date] = None
-    smoking_status: Optional[str] = None
-    alcohol_consumption: Optional[str] = None
+    smoking_status: Optional[str] = Field(default=None, max_length=50)
+    alcohol_consumption: Optional[str] = Field(default=None, max_length=50)
 
 
 class UserLogin(BaseModel):
-    username: str
-    password: str
+    username: str = Field(..., min_length=1, max_length=255)
+    password: str = Field(..., min_length=1, max_length=128)
+
+
+class RefreshTokenRequest(BaseModel):
+    refresh_token: str = Field(..., min_length=10)
+
+
+class ProfileUpdate(BaseModel):
+    nickname: Optional[str] = Field(default=None, max_length=255)
+    function: Optional[str] = Field(default=None, max_length=100)
+    address: Optional[str] = Field(default=None, max_length=500)
+    dob: Optional[date] = None
+    sex: Optional[str] = Field(default=None, max_length=30)
+    first_diagnosis_date: Optional[date] = None
+    smoking_status: Optional[str] = Field(default=None, max_length=50)
+    alcohol_consumption: Optional[str] = Field(default=None, max_length=50)
 
 
 class Token(BaseModel):
     access_token: str
+    refresh_token: str
     token_type: str = "bearer"
+    expires_in: int
     user_id: int
+    user_uuid: str
     username: str
 
 
@@ -43,5 +62,4 @@ class ProfileResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)

@@ -1,9 +1,19 @@
 node_modules/
 dist/
 build/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Secrets & local databases (keep .env.example tracked)
 .env
-.env.*
-.env.example
+.env.local
+.env.*.local
+*.sqlite
+*.sqlite3
+*.db
 
 .vscode/
 .idea/
@@ -11,4 +21,3 @@ build/
 *.log
 .DS_Store
 Thumbs.db
-postgres_schema.sql

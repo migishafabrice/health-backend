@@ -1,23 +1,23 @@
-import asyncio
 import os
 import sys
 
-# Ensure app module is in python path
+# Ensure app module and project root are in python path
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
+from app.api.v1.ml import get_predictor
 from app.core.config import settings
-from app.schemas.auth import UserRegister, UserLogin
-from app.schemas.health import SyncPayload, BloodSugarCreate
-from app.schemas.ai import AiRecommendationRequest
-from app.services.ai_service import GeminiAiService
+from app.schemas.auth import UserRegister
+from app.schemas.ml import PatientMlInput
 
 
 def test_imports():
     print("[1/3] Testing backend imports and configuration...")
-    assert settings.PROJECT_NAME == "Diacare Health Backend"
+    assert settings.PROJECT_NAME == "DiaCare Health Backend"
     assert settings.API_V1_STR == "/api/v1"
-    print("  -> Configuration loaded successfully.")
-    print("  -> Database URL (Async):", settings.DATABASE_URL_ASYNC)
+    # Never print DB connection strings or secrets to stdout
+    scheme = settings.DATABASE_URL_ASYNC.split("://", 1)[0]
+    print(f"  -> Configuration loaded successfully (db_driver={scheme}).")
 
 
 def test_schemas():
@@ -25,44 +25,42 @@ def test_schemas():
     user = UserRegister(username="testuser", password="password123", nickname="Test")
     assert user.username == "testuser"
 
-    sync_payload = SyncPayload(
-        user_id=1,
-        blood_sugar=[
-            {
-                "local_id": 10,
-                "blood_sugar_level": 115.5,
-                "blood_measurement_unit": "mg/dL",
-                "blood_measurement_context": "Fasting",
-            }
-        ],
+    ml_input = PatientMlInput(
+        fasting_blood_glucose=140.0,
+        hba1c=7.5,
+        medication_adherence=0.8,
+        dietary_behaviour=0.7,
+        physical_activity=0.6,
+        blood_pressure=130.0,
+        bmi=27.0,
+        reported_symptoms=3.0,
     )
-    assert sync_payload.user_id == 1
-    assert len(sync_payload.blood_sugar) == 1
+    assert ml_input.fasting_blood_glucose == 140.0
     print("  -> Schemas validated successfully.")
 
 
-async def test_gemini_service():
-    print("[3/3] Testing Gemini AI Service initialization & payload building...")
-    service = GeminiAiService()
-    test_payload = {
-        "patientProfile": {"id": 1, "sex": "Male", "age": 54},
-        "monitoring": {
-            "latestBloodSugar": [{"level": 140, "unit": "mg/dL", "context": "Fasting"}]
-        },
-        "history": [],
-    }
-    print("  -> Invoking Gemini AI model...")
-    res = await service.analyze(test_payload)
-    print(f"  -> Provider: {res.provider}, Model: {res.model}")
-    print(f"  -> Summary: {res.summary}")
-    print("  -> Gemini AI test completed.")
+def test_ml_predictor():
+    print("[3/3] Testing DiaCare Machine Learning Predictor...")
+    predictor = get_predictor()
+    res = predictor.predict_risk(
+        {
+            "fasting_blood_glucose": 140.0,
+            "hba1c": 7.5,
+            "medication_adherence": 0.8,
+            "dietary_behaviour": 0.7,
+            "physical_activity": 0.6,
+            "blood_pressure": 130.0,
+            "bmi": 27.0,
+            "reported_symptoms": 3.0,
+        }
+    )
+    print(f"  -> Predicted Risk Level: {res['risk_level']}")
+    print(f"  -> Calculated CDRI Score: {res['cdri_score']}")
+    print("  -> ML Predictor test passed.")
 
 
 if __name__ == "__main__":
     test_imports()
     test_schemas()
-    if settings.GEMINI_API_KEY:
-        asyncio.run(test_gemini_service())
-    else:
-        print("[3/3] GEMINI_API_KEY not set in environment, skipping live AI network call.")
+    test_ml_predictor()
     print("\n--- ALL BACKEND CHECKS PASSED ---")

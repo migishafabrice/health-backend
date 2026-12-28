@@ -1,6 +1,8 @@
 import logging
+import ssl
 from typing import AsyncGenerator
-from sqlalchemy import text, event
+
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import declarative_base
 
@@ -10,40 +12,57 @@ logger = logging.getLogger(__name__)
 
 Base = declarative_base()
 
-# Configure engine depending on database engine
-connect_args = {}
-if "sqlite" in settings.DATABASE_URL_ASYNC:
-    connect_args = {"check_same_thread": False}
-elif settings.REQUIRES_SSL:
-    # Neon / SSL-enabled PostgreSQL connections require asyncpg SSL config
+
+def _build_verified_ssl_context() -> ssl.SSLContext:
+    """Create a strict TLS context with hostname & certificate verification enabled."""
     try:
-        import ssl as _ssl
-        ssl_ctx = _ssl.create_default_context()
-        ssl_ctx.check_hostname = False
-        ssl_ctx.verify_mode = _ssl.CERT_NONE
-        connect_args = {"ssl": ssl_ctx}
-    except Exception as e:
-        logger.warning(f"Could not create SSL context for asyncpg: {e}")
-        connect_args = {"ssl": "require"}
+        import certifi
 
-engine = create_async_engine(
-    settings.DATABASE_URL_ASYNC,
-    echo=False,
-    future=True,
-    connect_args=connect_args,
-    pool_pre_ping=True,
-    pool_recycle=300,
-)
+        ssl_ctx = ssl.create_default_context(cafile=certifi.where())
+    except ImportError:
+        ssl_ctx = ssl.create_default_context()
+    ssl_ctx.check_hostname = True
+    ssl_ctx.verify_mode = ssl.CERT_REQUIRED
+    return ssl_ctx
 
 
-@event.listens_for(engine.sync_engine, "connect")
-def _set_search_path(dbapi_connection, connection_record):
-    """Set schema search_path on every new raw connection (both sync/async via sync_engine)."""
-    if "postgresql" in settings.DATABASE_URL_ASYNC:
-        cursor = dbapi_connection.cursor()
-        cursor.execute(f"SET search_path TO {settings.DB_SCHEMA}, public;")
-        cursor.close()
+def _create_engine_instance(target_url: str):
+    connect_args = {}
+    execution_options = {}
+    is_sqlite = "sqlite" in target_url
 
+    if is_sqlite:
+        connect_args = {"check_same_thread": False}
+        execution_options = {"schema_translate_map": {settings.DB_SCHEMA: None}}
+        return create_async_engine(
+            target_url,
+            echo=False,
+            future=True,
+            connect_args=connect_args,
+            execution_options=execution_options,
+        )
+
+    connect_args = {
+        "command_timeout": 15,
+        "timeout": 10,
+    }
+    if settings.REQUIRES_SSL:
+        connect_args["ssl"] = _build_verified_ssl_context()
+
+    return create_async_engine(
+        target_url,
+        echo=False,
+        future=True,
+        connect_args=connect_args,
+        execution_options=execution_options,
+        pool_pre_ping=True,
+        pool_recycle=300,
+        pool_timeout=10,
+    )
+
+
+db_url = settings.DATABASE_URL_ASYNC
+engine = _create_engine_instance(db_url)
 
 async_session_maker = async_sessionmaker(
     engine,
@@ -57,19 +76,24 @@ async_session_maker = async_sessionmaker(
 async def get_db() -> AsyncGenerator[AsyncSession, None]:
     async with async_session_maker() as session:
         try:
-            if "postgresql" in settings.DATABASE_URL_ASYNC:
-                await session.execute(text(f"SET search_path TO {settings.DB_SCHEMA}, public;"))
+            if "postgresql" in db_url:
+                await session.execute(text(f'SET search_path TO "{settings.DB_SCHEMA}";'))
             yield session
+        except Exception as exc:
+            logger.error("Database session error (%s)", type(exc).__name__)
+            await session.rollback()
+            raise
         finally:
             await session.close()
 
 
 async def init_db() -> None:
-    """Ensure schema and tables exist on startup."""
+    """Ensure schema and tables exist on startup (no silent split-brain fallback)."""
     async with engine.begin() as conn:
-        if "postgresql" in settings.DATABASE_URL_ASYNC:
-            logger.info(f"Ensuring PostgreSQL schema '{settings.DB_SCHEMA}' exists...")
-            await conn.execute(text(f"CREATE SCHEMA IF NOT EXISTS {settings.DB_SCHEMA};"))
-            await conn.execute(text(f"SET search_path TO {settings.DB_SCHEMA}, public;"))
+        if "postgresql" in db_url:
+            logger.info("Ensuring PostgreSQL schema '%s' exists...", settings.DB_SCHEMA)
+            await conn.execute(text(f'CREATE SCHEMA IF NOT EXISTS "{settings.DB_SCHEMA}";'))
+            await conn.execute(text(f'SET search_path TO "{settings.DB_SCHEMA}";'))
         await conn.run_sync(Base.metadata.create_all)
-        logger.info("Database tables initialized successfully.")
+        backend_label = "PostgreSQL" if "postgresql" in db_url else "SQLite"
+        logger.info("Database tables initialized successfully on %s.", backend_label)

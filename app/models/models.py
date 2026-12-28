@@ -7,6 +7,7 @@ from sqlalchemy import (
     BOOLEAN,
     DATE,
     INT,
+    INTEGER,
     NUMERIC,
     TEXT,
     TIME,
@@ -17,6 +18,7 @@ from sqlalchemy import (
     Index,
     String,
     Text,
+    UUID,
     func,
 )
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
@@ -25,14 +27,17 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.core.config import settings
 from app.core.db import Base
 
+# Use BIGINT on PostgreSQL and INTEGER on SQLite so SQLite rowid autoincrement works.
+PK_INT = BIGINT().with_variant(INTEGER, "sqlite")
+
 
 class Profile(Base):
     __tablename__ = "profiles"
     __table_args__ = {"schema": settings.DB_SCHEMA}
 
-    id: Mapped[int] = mapped_column(BIGINT, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(PK_INT, primary_key=True, autoincrement=True)
     user_uuid: Mapped[str] = mapped_column(
-        String(36), default=lambda: str(uuid.uuid4()), unique=True, nullable=False
+        UUID(as_uuid=False), default=lambda: str(uuid.uuid4()), unique=True, nullable=False
     )
     username: Mapped[str] = mapped_column(VARCHAR(255), unique=True, nullable=False, index=True)
     nickname: Mapped[Optional[str]] = mapped_column(VARCHAR(255), nullable=True)
@@ -71,9 +76,6 @@ class Profile(Base):
     medication_intakes: Mapped[List["MedicationIntake"]] = relationship(
         "MedicationIntake", back_populates="user", cascade="all, delete-orphan"
     )
-    appointments: Mapped[List["Appointment"]] = relationship(
-        "Appointment", back_populates="user", cascade="all, delete-orphan"
-    )
     body_measurements: Mapped[List["BodyMeasurement"]] = relationship(
         "BodyMeasurement", back_populates="user", cascade="all, delete-orphan"
     )
@@ -84,11 +86,15 @@ class Profile(Base):
 
 class BloodPressure(Base):
     __tablename__ = "bloodpressure"
-    __table_args__ = {"schema": settings.DB_SCHEMA}
+    __table_args__ = (
+        Index("idx_bp_user_date", "user_id", "date_taken_on"),
+        Index("idx_bp_user_updated", "user_id", "updated_at"),
+        {"schema": settings.DB_SCHEMA},
+    )
 
-    id: Mapped[int] = mapped_column(BIGINT, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(PK_INT, primary_key=True, autoincrement=True)
     record_uuid: Mapped[str] = mapped_column(
-        String(36), default=lambda: str(uuid.uuid4()), unique=True, nullable=False
+        UUID(as_uuid=False), default=lambda: str(uuid.uuid4()), unique=True, nullable=False
     )
     local_id: Mapped[Optional[int]] = mapped_column(INT, nullable=True)
     user_id: Mapped[int] = mapped_column(
@@ -113,11 +119,15 @@ class BloodPressure(Base):
 
 class BloodSugar(Base):
     __tablename__ = "bloodsugar"
-    __table_args__ = {"schema": settings.DB_SCHEMA}
+    __table_args__ = (
+        Index("idx_bs_user_date", "user_id", "date_taken_on"),
+        Index("idx_bs_user_updated", "user_id", "updated_at"),
+        {"schema": settings.DB_SCHEMA},
+    )
 
-    id: Mapped[int] = mapped_column(BIGINT, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(PK_INT, primary_key=True, autoincrement=True)
     record_uuid: Mapped[str] = mapped_column(
-        String(36), default=lambda: str(uuid.uuid4()), unique=True, nullable=False
+        UUID(as_uuid=False), default=lambda: str(uuid.uuid4()), unique=True, nullable=False
     )
     local_id: Mapped[Optional[int]] = mapped_column(INT, nullable=True)
     user_id: Mapped[int] = mapped_column(
@@ -143,11 +153,15 @@ class BloodSugar(Base):
 
 class FoodIntake(Base):
     __tablename__ = "food_intake"
-    __table_args__ = {"schema": settings.DB_SCHEMA}
+    __table_args__ = (
+        Index("idx_fi_user_date", "user_id", "intake_date"),
+        Index("idx_fi_user_updated", "user_id", "updated_at"),
+        {"schema": settings.DB_SCHEMA},
+    )
 
-    id: Mapped[int] = mapped_column(BIGINT, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(PK_INT, primary_key=True, autoincrement=True)
     record_uuid: Mapped[str] = mapped_column(
-        String(36), default=lambda: str(uuid.uuid4()), unique=True, nullable=False
+        UUID(as_uuid=False), default=lambda: str(uuid.uuid4()), unique=True, nullable=False
     )
     local_id: Mapped[Optional[int]] = mapped_column(INT, nullable=True)
     user_id: Mapped[int] = mapped_column(
@@ -157,6 +171,7 @@ class FoodIntake(Base):
     quantity: Mapped[Optional[int]] = mapped_column(INT, nullable=True)
     calories: Mapped[Optional[int]] = mapped_column(INT, nullable=True)
     meal_type: Mapped[Optional[str]] = mapped_column(VARCHAR(50), nullable=True)
+    portion_size: Mapped[Optional[str]] = mapped_column(VARCHAR(50), nullable=True)
     intake_date: Mapped[date] = mapped_column(DATE, nullable=False)
     intake_time: Mapped[Optional[time]] = mapped_column(TIME, nullable=True)
     note: Mapped[Optional[str]] = mapped_column(TEXT, nullable=True)
@@ -173,11 +188,15 @@ class FoodIntake(Base):
 
 class PhysicalActivity(Base):
     __tablename__ = "physical_activity"
-    __table_args__ = {"schema": settings.DB_SCHEMA}
+    __table_args__ = (
+        Index("idx_pa_user_date", "user_id", "exercise_date"),
+        Index("idx_pa_user_updated", "user_id", "updated_at"),
+        {"schema": settings.DB_SCHEMA},
+    )
 
-    id: Mapped[int] = mapped_column(BIGINT, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(PK_INT, primary_key=True, autoincrement=True)
     record_uuid: Mapped[str] = mapped_column(
-        String(36), default=lambda: str(uuid.uuid4()), unique=True, nullable=False
+        UUID(as_uuid=False), default=lambda: str(uuid.uuid4()), unique=True, nullable=False
     )
     local_id: Mapped[Optional[int]] = mapped_column(INT, nullable=True)
     user_id: Mapped[int] = mapped_column(
@@ -203,11 +222,15 @@ class PhysicalActivity(Base):
 
 class MedicationPrescription(Base):
     __tablename__ = "medication_prescriptions"
-    __table_args__ = {"schema": settings.DB_SCHEMA}
+    __table_args__ = (
+        Index("idx_mp_user_active", "user_id", "active"),
+        Index("idx_mp_user_updated", "user_id", "updated_at"),
+        {"schema": settings.DB_SCHEMA},
+    )
 
-    id: Mapped[int] = mapped_column(BIGINT, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(PK_INT, primary_key=True, autoincrement=True)
     prescription_uuid: Mapped[str] = mapped_column(
-        String(36), default=lambda: str(uuid.uuid4()), unique=True, nullable=False
+        UUID(as_uuid=False), default=lambda: str(uuid.uuid4()), unique=True, nullable=False
     )
     local_id: Mapped[Optional[int]] = mapped_column(INT, nullable=True)
     user_id: Mapped[int] = mapped_column(
@@ -235,11 +258,15 @@ class MedicationPrescription(Base):
 
 class MedicationIntake(Base):
     __tablename__ = "medication_intake"
-    __table_args__ = {"schema": settings.DB_SCHEMA}
+    __table_args__ = (
+        Index("idx_mi_user_date", "user_id", "intake_date"),
+        Index("idx_mi_user_updated", "user_id", "updated_at"),
+        {"schema": settings.DB_SCHEMA},
+    )
 
-    id: Mapped[int] = mapped_column(BIGINT, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(PK_INT, primary_key=True, autoincrement=True)
     intake_uuid: Mapped[str] = mapped_column(
-        String(36), default=lambda: str(uuid.uuid4()), unique=True, nullable=False
+        UUID(as_uuid=False), default=lambda: str(uuid.uuid4()), unique=True, nullable=False
     )
     local_id: Mapped[Optional[int]] = mapped_column(INT, nullable=True)
     user_id: Mapped[int] = mapped_column(
@@ -268,41 +295,17 @@ class MedicationIntake(Base):
     )
 
 
-class Appointment(Base):
-    __tablename__ = "appointments"
-    __table_args__ = {"schema": settings.DB_SCHEMA}
-
-    id: Mapped[int] = mapped_column(BIGINT, primary_key=True, autoincrement=True)
-    appointment_uuid: Mapped[str] = mapped_column(
-        String(36), default=lambda: str(uuid.uuid4()), unique=True, nullable=False
-    )
-    local_id: Mapped[Optional[int]] = mapped_column(INT, nullable=True)
-    user_id: Mapped[int] = mapped_column(
-        BIGINT, ForeignKey(f"{settings.DB_SCHEMA}.profiles.id", ondelete="CASCADE"), nullable=False, index=True
-    )
-    appointment_with: Mapped[str] = mapped_column(VARCHAR(255), nullable=False)
-    appointment_type: Mapped[str] = mapped_column(VARCHAR(100), nullable=False)
-    appointment_date: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    appointment_status: Mapped[str] = mapped_column(VARCHAR(50), nullable=False)
-    appointment_outcome: Mapped[Optional[str]] = mapped_column(TEXT, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), nullable=False
-    )
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
-    )
-    deleted_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
-
-    user: Mapped["Profile"] = relationship("Profile", back_populates="appointments")
-
-
 class BodyMeasurement(Base):
     __tablename__ = "body_measurements"
-    __table_args__ = {"schema": settings.DB_SCHEMA}
+    __table_args__ = (
+        Index("idx_bm_user_date", "user_id", "measurement_date"),
+        Index("idx_bm_user_updated", "user_id", "updated_at"),
+        {"schema": settings.DB_SCHEMA},
+    )
 
-    id: Mapped[int] = mapped_column(BIGINT, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(PK_INT, primary_key=True, autoincrement=True)
     measurement_uuid: Mapped[str] = mapped_column(
-        String(36), default=lambda: str(uuid.uuid4()), unique=True, nullable=False
+        UUID(as_uuid=False), default=lambda: str(uuid.uuid4()), unique=True, nullable=False
     )
     local_id: Mapped[Optional[int]] = mapped_column(INT, nullable=True)
     user_id: Mapped[int] = mapped_column(
@@ -327,11 +330,15 @@ class BodyMeasurement(Base):
 
 class Symptom(Base):
     __tablename__ = "symptoms"
-    __table_args__ = {"schema": settings.DB_SCHEMA}
+    __table_args__ = (
+        Index("idx_sym_user_date", "user_id", "recorded_date"),
+        Index("idx_sym_user_updated", "user_id", "updated_at"),
+        {"schema": settings.DB_SCHEMA},
+    )
 
-    id: Mapped[int] = mapped_column(BIGINT, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(PK_INT, primary_key=True, autoincrement=True)
     symptom_uuid: Mapped[str] = mapped_column(
-        String(36), default=lambda: str(uuid.uuid4()), unique=True, nullable=False
+        UUID(as_uuid=False), default=lambda: str(uuid.uuid4()), unique=True, nullable=False
     )
     local_id: Mapped[Optional[int]] = mapped_column(INT, nullable=True)
     user_id: Mapped[int] = mapped_column(
