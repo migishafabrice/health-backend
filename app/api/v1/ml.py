@@ -3,15 +3,8 @@ FastAPI router for DiaCare Clinical Risk Scoring & Advisory Machine Learning end
 """
 
 import logging
-import sys
 from datetime import date
-from pathlib import Path
 from typing import Optional
-
-# Ensure project root is in sys.path for diacare_ml imports
-project_root = str(Path(__file__).resolve().parent.parent.parent.parent.parent)
-if project_root not in sys.path:
-    sys.path.insert(0, project_root)
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession

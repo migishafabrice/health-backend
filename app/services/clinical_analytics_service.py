@@ -11,17 +11,11 @@ Single source of truth for:
   - Deterministic U-shaped CDRI [0.0, 1.0], Control Score [0, 100], Red Flags, and Recommendations
 """
 
-import sys
 from datetime import date, datetime, timedelta, timezone
-from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-
-project_root = str(Path(__file__).resolve().parent.parent.parent.parent)
-if project_root not in sys.path:
-    sys.path.insert(0, project_root)
 
 from app.models.models import (
     BloodPressure,

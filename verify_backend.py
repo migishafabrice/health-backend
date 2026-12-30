@@ -3,7 +3,6 @@ import sys
 
 # Ensure app module and project root are in python path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 from app.api.v1.ml import get_predictor
 from app.core.config import settings

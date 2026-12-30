@@ -10,10 +10,8 @@ os.environ["SECRET_KEY"] = "test_only_secret_key_minimum_32_characters_long_0001
 os.environ["RATE_LIMIT_ENABLED"] = "false"
 
 BACKEND_DIR = str(Path(__file__).resolve().parent.parent)
-PROJECT_ROOT = str(Path(__file__).resolve().parent.parent.parent)
-for p in (BACKEND_DIR, PROJECT_ROOT):
-    if p not in sys.path:
-        sys.path.insert(0, p)
+if BACKEND_DIR not in sys.path:
+    sys.path.insert(0, BACKEND_DIR)
 
 import pytest
 from httpx import ASGITransport, AsyncClient

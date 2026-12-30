@@ -24,7 +24,8 @@ High-performance Python FastAPI service providing PostgreSQL persistence (`diaca
 
 3. **Run Automated Tests**:
    ```bash
-   python -m pytest tests ../diacare_ml/tests -v
+   pip install -r diacare_ml/requirements.txt  # plotting packages for ML training and its tests
+   python -m pytest tests diacare_ml/tests -v
    ```
 
 4. **Start Dev Server**:
@@ -34,11 +35,11 @@ High-performance Python FastAPI service providing PostgreSQL persistence (`diaca
 
 ## Test Deployment
 
-The API imports the sibling `diacare_ml` package, so build the image from the parent `HealthApp` folder, not from this one:
+Build the image from this folder. It includes the `diacare_ml` package, which the API needs to start:
 
 ```bash
 docker build -t diacare-backend .
-docker run -p 8000:8000 --env-file health-backend/.env diacare-backend
+docker run -p 8000:8000 --env-file .env diacare-backend
 ```
 
 - The image defaults to `ENVIRONMENT=staging`: a failed database connection or a placeholder `SECRET_KEY` stops startup instead of being ignored.
