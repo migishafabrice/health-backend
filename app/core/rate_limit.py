@@ -27,6 +27,8 @@ class RateLimiter:
             return
 
         client_host = request.client.host if request.client else "unknown"
+        if settings.CLIENT_IP_HEADER:
+            client_host = request.headers.get(settings.CLIENT_IP_HEADER) or client_host
         key = f"{self.scope}:{client_host}"
         now = time.monotonic()
         cutoff = now - self.window_seconds

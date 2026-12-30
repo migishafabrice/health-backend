@@ -3,6 +3,8 @@ import uuid
 
 import pytest
 
+from app.core.config import settings
+
 
 def _run(coro):
     return asyncio.run(coro)
@@ -248,3 +250,21 @@ async def test_profile_update_pagination_bounds_and_soft_delete_exclusion(client
     summary = await client.get("/api/v1/analytics/summary", headers=headers)
     assert summary.status_code == 200
     assert summary.json()["scoring"]["insufficient_data"] is True
+
+
+@pytest.mark.anyio
+async def test_login_limit_is_per_visitor_and_ignores_faked_addresses(client, monkeypatch):
+    monkeypatch.setattr(settings, "RATE_LIMIT_ENABLED", True)
+    monkeypatch.setattr(settings, "CLIENT_IP_HEADER", "CF-Connecting-IP")
+
+    async def login(address, faked):
+        reply = await client.post(
+            "/api/v1/auth/login",
+            json={"username": "nobody@example.com", "password": "wrong"},
+            headers={"CF-Connecting-IP": address, "X-Forwarded-For": faked},
+        )
+        return reply.status_code
+
+    results = [await login("203.0.113.1", f"10.0.0.{i}") for i in range(21)]
+    assert results == [401] * 20 + [429]
+    assert await login("203.0.113.2", "10.0.0.1") == 401

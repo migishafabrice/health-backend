@@ -36,6 +36,9 @@ class Settings(BaseSettings):
 
     # Rate Limiting
     RATE_LIMIT_ENABLED: bool = True
+    # Header in which the hosting proxy puts the visitor's real address. Set it only if the
+    # proxy always overwrites it: otherwise visitors can invent one and avoid the limits.
+    CLIENT_IP_HEADER: str = ""
 
     # Gemini AI (backend-only)
     GEMINI_API_KEY: str = ""

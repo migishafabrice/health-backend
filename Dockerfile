@@ -19,5 +19,5 @@ USER diacare
 
 EXPOSE 8000
 # Secrets come from the host's environment, never from the image.
-# Behind a hosting proxy, also set FORWARDED_ALLOW_IPS (see README.md).
+# Behind a hosting proxy, also set CLIENT_IP_HEADER or FORWARDED_ALLOW_IPS (see .env.example).
 CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --proxy-headers"]

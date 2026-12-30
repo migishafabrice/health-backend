@@ -1,0 +1,23 @@
+# Test server on Render: Dashboard > New > Blueprint > this repository.
+# Render asks for the values marked "sync: false". See README.md.
+services:
+  - type: web
+    name: diacare-test-api
+    runtime: docker
+    # Free servers sleep after 15 quiet minutes and take about a minute to wake up.
+    # Use 0.5c-512mb (paid) before inviting testers.
+    plan: free
+    region: virginia  # Same place as the database. It cannot be changed later.
+    healthCheckPath: /
+    envVars:
+      - key: ENVIRONMENT
+        value: staging
+      - key: DB_CONNECTION_STRING
+        sync: false
+      - key: SECRET_KEY
+        generateValue: true
+      - key: GEMINI_API_KEY
+        sync: false
+      # Render's traffic comes through Cloudflare, which sets this header itself
+      - key: CLIENT_IP_HEADER
+        value: CF-Connecting-IP
