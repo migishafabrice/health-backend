@@ -13,6 +13,7 @@ from app.api.v1.router import api_router
 from app.api.v1.sync import router as sync_router
 from app.core.config import settings
 from app.core.db import init_db
+from app.core.log_utils import describe_error
 
 logging.basicConfig(
     level=logging.INFO,
@@ -27,7 +28,7 @@ async def lifespan(app: FastAPI):
     try:
         await init_db()
     except Exception as exc:
-        logger.error("Database initialization failed (%s)", type(exc).__name__)
+        logger.error("Database initialization failed (%s)", describe_error(exc))
         if settings.ENVIRONMENT.lower() in {"production", "staging"}:
             raise
     yield
@@ -72,7 +73,7 @@ async def global_exception_handler(request: Request, exc: Exception):
         "Unhandled error on %s %s (%s)",
         request.method,
         request.url.path,
-        type(exc).__name__,
+        describe_error(exc),
     )
     return JSONResponse(
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,

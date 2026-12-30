@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_db
 from app.api.v1.ml import get_predictor
+from app.core.log_utils import describe_error
 from app.core.rate_limit import RateLimiter
 from app.models.models import Profile
 from app.schemas.ai import AiAnalysisResultSchema, AiRecommendationRequest
@@ -69,7 +70,7 @@ async def get_ai_recommendations(
             ml_out = predictor.predict_risk(fv)
             advisory_ml_risk = ml_out.get("advisory_ml_risk_level")
         except Exception as exc:
-            logger.info("Advisory ML skipped for AI context (%s)", type(exc).__name__)
+            logger.info("Advisory ML skipped for AI context (%s)", describe_error(exc))
 
     ai_service = GeminiAiService()
     return await ai_service.analyze_from_analytics(

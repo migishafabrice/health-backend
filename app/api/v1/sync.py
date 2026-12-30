@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_db
+from app.core.log_utils import describe_error
 from app.core.rate_limit import RateLimiter
 from app.models.models import Profile
 from app.schemas.health import SyncPayload, SyncResponse
@@ -38,7 +39,7 @@ async def sync_data(
         raise
     except Exception as exc:
         logger.error(
-            "Sync failed for user_id=%s (%s)", user_id, type(exc).__name__
+            "Sync failed for user_id=%s (%s)", user_id, describe_error(exc)
         )
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,

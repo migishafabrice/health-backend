@@ -84,6 +84,41 @@ class Profile(Base):
     )
 
 
+class AuthSession(Base):
+    """One signed-in device. Deleting the row signs that device out."""
+
+    __tablename__ = "auth_sessions"
+    __table_args__ = {"schema": settings.DB_SCHEMA}
+
+    id: Mapped[str] = mapped_column(VARCHAR(36), primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        BIGINT, ForeignKey(f"{settings.DB_SCHEMA}.profiles.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    refresh_jti: Mapped[str] = mapped_column(VARCHAR(36), nullable=False)
+    previous_jti: Mapped[Optional[str]] = mapped_column(VARCHAR(36), nullable=True)
+    rotated_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class PasswordResetCode(Base):
+    __tablename__ = "password_reset_codes"
+    __table_args__ = {"schema": settings.DB_SCHEMA}
+
+    id: Mapped[int] = mapped_column(PK_INT, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        BIGINT, ForeignKey(f"{settings.DB_SCHEMA}.profiles.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    code_hash: Mapped[str] = mapped_column(VARCHAR(64), nullable=False)
+    attempts: Mapped[int] = mapped_column(INT, default=0, server_default="0", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
 class BloodPressure(Base):
     __tablename__ = "bloodpressure"
     __table_args__ = (

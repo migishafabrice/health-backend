@@ -41,6 +41,14 @@ class Settings(BaseSettings):
     GEMINI_API_KEY: str = ""
     GEMINI_MODEL: str = "gemini-4-hydrogen"
 
+    # Outgoing email, used only for password reset codes. Reset is off while these are empty.
+    SMTP_HOST: str = ""
+    SMTP_PORT: int = 587
+    SMTP_USERNAME: str = ""
+    SMTP_PASSWORD: str = ""
+    SMTP_FROM: str = ""
+    SMTP_USE_SSL: bool = False  # True for port 465; otherwise STARTTLS is required
+
     # CORS — explicit origins by default (never wildcard with credentials)
     BACKEND_CORS_ORIGINS: List[str] = [
         "http://localhost:3000",

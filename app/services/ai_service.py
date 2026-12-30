@@ -21,6 +21,7 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.core.config import settings
+from app.core.log_utils import describe_error
 from app.schemas.ai import (
     AiAnalysisResultSchema,
     BehaviorInsightSchema,
@@ -583,7 +584,7 @@ class GeminiAiService:
         try:
             client = self.genai.Client(api_key=self.api_key)
         except Exception as exc:
-            logger.warning("Failed to initialize google-genai Client (%s)", type(exc).__name__)
+            logger.warning("Failed to initialize google-genai Client (%s)", describe_error(exc))
             return deterministic
 
         for model_name in models:
@@ -606,7 +607,7 @@ class GeminiAiService:
                 logger.warning(
                     "Gemini model %s failed (%s); trying next fallback.",
                     model_name,
-                    type(exc).__name__,
+                    describe_error(exc),
                 )
                 continue
 
@@ -753,5 +754,5 @@ class GeminiAiService:
             result.formattedText = _build_formatted_text(result)
             return result
         except Exception as exc:
-            logger.warning("LLM schema merge fallback (%s)", type(exc).__name__)
+            logger.warning("LLM schema merge fallback (%s)", describe_error(exc))
             return deterministic

@@ -36,7 +36,9 @@ def get_password_hash(password: str) -> str:
 
 
 def create_access_token(
-    subject: Union[str, Any], expires_delta: Optional[timedelta] = None
+    subject: Union[str, Any],
+    session_id: str,
+    expires_delta: Optional[timedelta] = None,
 ) -> str:
     now = datetime.now(timezone.utc)
     expire = now + (
@@ -47,6 +49,7 @@ def create_access_token(
     to_encode = {
         "sub": str(subject),
         "type": "access",
+        "sid": session_id,
         "iat": int(now.timestamp()),
         "jti": str(uuid.uuid4()),
         "exp": expire,
@@ -55,7 +58,10 @@ def create_access_token(
 
 
 def create_refresh_token(
-    subject: Union[str, Any], expires_delta: Optional[timedelta] = None
+    subject: Union[str, Any],
+    session_id: str,
+    jti: str,
+    expires_delta: Optional[timedelta] = None,
 ) -> str:
     now = datetime.now(timezone.utc)
     expire = now + (
@@ -66,8 +72,9 @@ def create_refresh_token(
     to_encode = {
         "sub": str(subject),
         "type": "refresh",
+        "sid": session_id,
         "iat": int(now.timestamp()),
-        "jti": str(uuid.uuid4()),
+        "jti": jti,
         "exp": expire,
     }
     return jwt.encode(to_encode, settings.SECRET_KEY, algorithm=settings.ALGORITHM)

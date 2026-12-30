@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import OperationalError, StatementError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.log_utils import describe_error
 from app.models.models import (
     BloodPressure,
     BloodSugar,
@@ -291,7 +292,7 @@ class SyncDataService:
                     items[0][0],
                     user_id,
                     items[0][1].get("local_id"),
-                    type(exc.orig or exc).__name__,
+                    describe_error(exc),
                 )
                 return
             middle = len(items) // 2
@@ -446,7 +447,7 @@ class SyncDataService:
                     "Skipped invalid blood_sugar sync item (user_id=%s local_id=%s err=%s)",
                     user_id,
                     local_id,
-                    type(exc).__name__,
+                    describe_error(exc),
                 )
 
         # 2. Blood Pressure
@@ -525,7 +526,7 @@ class SyncDataService:
                     "Skipped invalid blood_pressure sync item (user_id=%s local_id=%s err=%s)",
                     user_id,
                     local_id,
-                    type(exc).__name__,
+                    describe_error(exc),
                 )
 
         # 3. Food Intake
@@ -600,7 +601,7 @@ class SyncDataService:
                     "Skipped invalid food_intake sync item (user_id=%s local_id=%s err=%s)",
                     user_id,
                     local_id,
-                    type(exc).__name__,
+                    describe_error(exc),
                 )
 
         # 4. Physical Activity
@@ -679,7 +680,7 @@ class SyncDataService:
                     "Skipped invalid physical_activity sync item (user_id=%s local_id=%s err=%s)",
                     user_id,
                     local_id,
-                    type(exc).__name__,
+                    describe_error(exc),
                 )
 
         # 5. Medication Prescriptions (flushed before intakes so cloud IDs resolve cleanly)
@@ -752,7 +753,7 @@ class SyncDataService:
                     "Skipped invalid medication_prescription sync item (user_id=%s local_id=%s err=%s)",
                     user_id,
                     local_id,
-                    type(exc).__name__,
+                    describe_error(exc),
                 )
 
         # Flush prescriptions so newly created ones get cloud primary keys before intakes link to them
@@ -847,7 +848,7 @@ class SyncDataService:
                     "Skipped invalid medication_intake sync item (user_id=%s local_id=%s err=%s)",
                     user_id,
                     local_id,
-                    type(exc).__name__,
+                    describe_error(exc),
                 )
 
         # 7. Body Measurements
@@ -929,7 +930,7 @@ class SyncDataService:
                     "Skipped invalid body_measurement sync item (user_id=%s local_id=%s err=%s)",
                     user_id,
                     local_id,
-                    type(exc).__name__,
+                    describe_error(exc),
                 )
 
         # 8. Symptoms
@@ -1001,7 +1002,7 @@ class SyncDataService:
                     "Skipped invalid symptom sync item (user_id=%s local_id=%s err=%s)",
                     user_id,
                     local_id,
-                    type(exc).__name__,
+                    describe_error(exc),
                 )
 
         await db.commit()

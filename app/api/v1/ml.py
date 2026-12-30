@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_db
+from app.core.log_utils import describe_error
 from app.core.rate_limit import RateLimiter
 from app.models.models import Profile
 from app.schemas.ml import PatientMlInput, RecommendationDetail, RiskPredictionResponse
@@ -30,7 +31,7 @@ def get_predictor() -> DiaCarePredictor:
         try:
             predictor = DiaCarePredictor()
         except Exception as exc:
-            logger.error("Failed to load DiaCare ML predictor (%s)", type(exc).__name__)
+            logger.error("Failed to load DiaCare ML predictor (%s)", describe_error(exc))
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail="Risk prediction service temporarily unavailable.",
@@ -81,7 +82,7 @@ async def predict_risk(
             detail=str(exc),
         )
     except Exception as exc:
-        logger.error("Error during risk prediction (%s)", type(exc).__name__)
+        logger.error("Error during risk prediction (%s)", describe_error(exc))
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to compute risk prediction.",
@@ -145,7 +146,7 @@ async def predict_user_risk_from_db(
         advisory_ml_risk = ml_out.get("advisory_ml_risk_level")
         ml_probs = ml_out.get("probabilities", {})
     except Exception as exc:
-        logger.info("Advisory ML inference skipped (%s)", type(exc).__name__)
+        logger.info("Advisory ML inference skipped (%s)", describe_error(exc))
 
     return RiskPredictionResponse(
         cdri_score=scoring["cdri_score"],

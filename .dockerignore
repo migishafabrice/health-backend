@@ -1,6 +1,7 @@
 *
 !app
 !requirements.txt
+!constraints.txt
 !diacare_ml
 **/__pycache__
 **/.pytest_cache

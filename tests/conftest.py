@@ -15,6 +15,8 @@ if BACKEND_DIR not in sys.path:
 
 import pytest
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import text
+from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.api.deps import get_db
@@ -36,16 +38,33 @@ def _reset_limits():
     reset_rate_limits()
 
 
+def _create_test_engine(tmp_path):
+    """SQLite by default, or the Postgres database in TEST_DATABASE_URL."""
+    url = os.environ.get("TEST_DATABASE_URL")
+    if not url:
+        return create_async_engine(
+            f"sqlite+aiosqlite:///{tmp_path / 'test_diacare.sqlite'}",
+            connect_args={"check_same_thread": False},
+            execution_options={"schema_translate_map": {settings.DB_SCHEMA: None}},
+        )
+    # Every test empties all tables, so never accept a database that may be real
+    if "test" not in (make_url(url).database or ""):
+        raise RuntimeError("The database in TEST_DATABASE_URL must have 'test' in its name.")
+    return create_async_engine(
+        url, connect_args={"server_settings": {"search_path": settings.DB_SCHEMA}}
+    )
+
+
 @pytest.fixture
 async def client(tmp_path):
-    db_file = tmp_path / "test_diacare.sqlite"
-    engine = create_async_engine(
-        f"sqlite+aiosqlite:///{db_file}",
-        connect_args={"check_same_thread": False},
-        execution_options={"schema_translate_map": {settings.DB_SCHEMA: None}},
-    )
+    engine = _create_test_engine(tmp_path)
     async with engine.begin() as conn:
+        if engine.dialect.name == "postgresql":
+            await conn.execute(text(f'CREATE SCHEMA IF NOT EXISTS "{settings.DB_SCHEMA}"'))
         await conn.run_sync(Base.metadata.create_all)
+        if engine.dialect.name == "postgresql":
+            tables = ", ".join(str(table) for table in Base.metadata.sorted_tables)
+            await conn.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))
 
     session_factory = async_sessionmaker(
         engine, class_=AsyncSession, expire_on_commit=False

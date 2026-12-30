@@ -11,7 +11,7 @@ class UserRegister(BaseModel):
     function: Optional[str] = Field(default=None, max_length=100)
     address: Optional[str] = Field(default=None, max_length=500)
     dob: Optional[date] = None
-    sex: Optional[str] = Field(default=None, max_length=30)
+    sex: Optional[str] = Field(default=None, max_length=20)
     first_diagnosis_date: Optional[date] = None
     smoking_status: Optional[str] = Field(default=None, max_length=50)
     alcohol_consumption: Optional[str] = Field(default=None, max_length=50)
@@ -26,12 +26,35 @@ class RefreshTokenRequest(BaseModel):
     refresh_token: str = Field(..., min_length=10)
 
 
+class PasswordChange(BaseModel):
+    current_password: str = Field(..., min_length=1, max_length=128)
+    new_password: str = Field(..., min_length=8, max_length=128)
+
+
+class PasswordResetRequest(BaseModel):
+    username: str = Field(..., min_length=1, max_length=255)
+
+
+class PasswordResetConfirm(BaseModel):
+    username: str = Field(..., min_length=1, max_length=255)
+    code: str = Field(..., min_length=1, max_length=20)
+    new_password: str = Field(..., min_length=8, max_length=128)
+
+
+class AccountDeletion(BaseModel):
+    password: str = Field(..., min_length=1, max_length=128)
+
+
+class Message(BaseModel):
+    detail: str
+
+
 class ProfileUpdate(BaseModel):
     nickname: Optional[str] = Field(default=None, max_length=255)
     function: Optional[str] = Field(default=None, max_length=100)
     address: Optional[str] = Field(default=None, max_length=500)
     dob: Optional[date] = None
-    sex: Optional[str] = Field(default=None, max_length=30)
+    sex: Optional[str] = Field(default=None, max_length=20)
     first_diagnosis_date: Optional[date] = None
     smoking_status: Optional[str] = Field(default=None, max_length=50)
     alcohol_consumption: Optional[str] = Field(default=None, max_length=50)

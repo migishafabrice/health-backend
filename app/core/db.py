@@ -2,11 +2,13 @@ import logging
 import ssl
 from typing import AsyncGenerator
 
+from fastapi import HTTPException
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import declarative_base
 
 from app.core.config import settings
+from app.core.log_utils import describe_error
 
 logger = logging.getLogger(__name__)
 
@@ -79,8 +81,12 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
             if "postgresql" in db_url:
                 await session.execute(text(f'SET search_path TO "{settings.DB_SCHEMA}";'))
             yield session
+        except HTTPException:
+            # A normal refusal such as 404 or 401, not a database problem
+            await session.rollback()
+            raise
         except Exception as exc:
-            logger.error("Database session error (%s)", type(exc).__name__)
+            logger.error("Database session error (%s)", describe_error(exc))
             await session.rollback()
             raise
         finally:
