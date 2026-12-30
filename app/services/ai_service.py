@@ -14,6 +14,7 @@ Design principles:
      without exposing raw error traces.
 """
 
+import asyncio
 import hashlib
 import json
 import logging
@@ -35,11 +36,12 @@ from app.schemas.ai import (
 
 logger = logging.getLogger(__name__)
 
-# Current Gemini models (no deprecated 2.5/2.0/1.5 models)
+# Current Gemini models (no deprecated 2.5/2.0/1.5 models), quickest first: there is only
+# time for about two slow answers before the app stops waiting
 CURRENT_MODELS = [
-    "gemini-4-hydrogen",
     "gemini-3.5-flash-lite",
     "gemini-3.1-flash-lite",
+    "gemini-4-hydrogen",
 ]
 
 SYSTEM_INSTRUCTION = (
@@ -142,6 +144,10 @@ LLM_RESPONSE_SCHEMA: Dict[str, Any] = {
     },
     "required": ["summary", "contributingFactors", "selfManagement", "symptomAnalysis", "recommendations"],
 }
+
+# The app stops waiting after 25 seconds, so a slow model must not use up all of that time.
+_MODEL_TIMEOUT_SECONDS = 10.0
+_TOTAL_TIMEOUT_SECONDS = 19.0
 
 # Short-lived in-memory response cache keyed by (user_id, data_fingerprint)
 _CACHE_TTL_SECONDS = 300
@@ -587,9 +593,16 @@ class GeminiAiService:
             logger.warning("Failed to initialize google-genai Client (%s)", describe_error(exc))
             return deterministic
 
+        deadline = time.monotonic() + _TOTAL_TIMEOUT_SECONDS
         for model_name in models:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
             try:
-                raw_text = await self._call_gemini_async(client, model_name, prompt_input)
+                raw_text = await asyncio.wait_for(
+                    self._call_gemini_async(client, model_name, prompt_input),
+                    timeout=min(_MODEL_TIMEOUT_SECONDS, remaining),
+                )
                 if not raw_text:
                     continue
                 parsed = self._parse_json(raw_text)
@@ -632,6 +645,8 @@ class GeminiAiService:
                     "mime_type": "application/json",
                     "schema": LLM_RESPONSE_SCHEMA,
                 },
+                # Full thinking takes about 40 seconds, longer than the app waits
+                generation_config={"thinking_level": "low"},
                 store=False,
             )
             text = getattr(interaction, "output_text", None)

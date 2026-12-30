@@ -42,7 +42,7 @@ class Settings(BaseSettings):
 
     # Gemini AI (backend-only)
     GEMINI_API_KEY: str = ""
-    GEMINI_MODEL: str = "gemini-4-hydrogen"
+    GEMINI_MODEL: str = "gemini-3.5-flash-lite"
 
     # Outgoing email, used only for password reset codes. Reset is off while these are empty.
     SMTP_HOST: str = ""

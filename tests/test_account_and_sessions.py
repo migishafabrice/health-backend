@@ -1,6 +1,7 @@
 import logging
 import uuid
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import func, select, text, update
@@ -331,3 +332,20 @@ def test_reset_email_is_encrypted_and_failures_do_not_leak(monkeypatch, caplog):
     assert events == []
     assert "could not be sent" in caplog.text
     assert "a@b.c" not in caplog.text and "12345678" not in caplog.text
+
+
+@pytest.mark.anyio
+async def test_sign_up_reports_only_real_duplicates_as_taken(client, monkeypatch):
+    await _register(client)
+    again = await client.post(f"{API}/register", json={"username": EMAIL, "password": PASSWORD})
+    assert again.status_code == 400
+    assert again.json()["detail"] == "Username already registered"
+
+    # Another unique value collides, but the name is free
+    same = str(uuid.uuid4())
+    monkeypatch.setattr("app.models.models.uuid", SimpleNamespace(uuid4=lambda: same))
+    await client.post(f"{API}/register", json={"username": "first@example.com", "password": PASSWORD})
+    with pytest.raises(IntegrityError):
+        await client.post(
+            f"{API}/register", json={"username": "second@example.com", "password": PASSWORD}
+        )

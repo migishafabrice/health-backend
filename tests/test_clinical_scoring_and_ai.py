@@ -1,4 +1,6 @@
+import asyncio
 import json
+import time
 from datetime import date, timedelta
 from types import SimpleNamespace
 
@@ -339,3 +341,43 @@ async def test_rate_limiter_enforces_429_when_enabled(client, monkeypatch):
         json={"username": "nobody@example.com", "password": "WrongPassword1!"},
     )
     assert blocked.status_code == 429
+
+
+_ANALYTICS = {
+    "period": {"start_date": "2026-12-24", "end_date": "2026-12-30"},
+    "total_logs": 1,
+    "metrics": {"glucose": {"fasting_avg_mgdl": 120.0}},
+    "scoring": {"control_score": 80, "cdri_score": 0.2, "risk_level": "Low"},
+}
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("all_slow", [False, True])
+async def test_slow_gemini_model_does_not_hold_up_the_answer(monkeypatch, all_slow):
+    clear_ai_cache()
+    calls = []
+
+    class _Interactions:
+        async def create(self, **kwargs):
+            calls.append(kwargs)
+            if all_slow or len(calls) == 1:
+                await asyncio.sleep(30)
+            return SimpleNamespace(output_text=json.dumps({"summary": "From the second model"}))
+
+    client = SimpleNamespace(aio=SimpleNamespace(interactions=_Interactions()))
+    monkeypatch.setattr(
+        ai_module, "_lazy_import_genai", lambda: SimpleNamespace(Client=lambda api_key: client)
+    )
+    monkeypatch.setattr(ai_module, "_MODEL_TIMEOUT_SECONDS", 0.2)
+    monkeypatch.setattr(ai_module, "_TOTAL_TIMEOUT_SECONDS", 0.5)
+
+    started = time.monotonic()
+    result = await GeminiAiService(api_key="fake").analyze_from_analytics(_ANALYTICS, user_id=1)
+
+    assert time.monotonic() - started < 5
+    assert calls[0]["generation_config"] == {"thinking_level": "low"}
+    if all_slow:
+        assert result.provider == "clinical_engine"
+    else:
+        assert result.model == calls[1]["model"] != calls[0]["model"]
+        assert result.summary == "From the second model"

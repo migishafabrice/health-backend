@@ -80,8 +80,12 @@ async def register_user(
     try:
         await db.commit()
     except IntegrityError:
-        # Someone else registered the same name between the check and the insert
         await db.rollback()
+        taken = await db.execute(select(Profile.id).where(Profile.username == username_clean))
+        if taken.first() is None:
+            # Not a duplicate name, so report the real database problem
+            raise
+        # Someone else registered the same name between the check and the insert
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Username already registered",
