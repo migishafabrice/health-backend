@@ -10,7 +10,8 @@ Single monotonic relationship:
   - Control Score: [0, 100]   = round((1.0 - CDRI) * 100) (higher = better control)
 """
 
-from typing import Any, Dict, List, Optional, Tuple
+from decimal import ROUND_HALF_UP, Decimal
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 import numpy as np
 import pandas as pd
@@ -30,11 +31,24 @@ CLINICAL_WEIGHTS: Dict[str, float] = {
 }
 
 
+def round_half_up(value: float, digits: int) -> float:
+    """Round like Dart's toStringAsFixed, so the app and the server get the same score."""
+    return float(Decimal(value).quantize(Decimal(1).scaleb(-digits), rounding=ROUND_HALF_UP))
+
+
+def plain_sum(values: Iterable[float]) -> float:
+    """Add one by one like the app. Python 3.12+ sum() corrects float errors, which can change a score."""
+    total = 0.0
+    for value in values:
+        total += value
+    return total
+
+
 def normalize_glucose_mgdl(level: float, unit: Optional[str]) -> float:
     """Convert mmol/L glucose values to canonical mg/dL."""
     u = (unit or "mg/dL").strip().lower()
     if "mmol" in u:
-        return round(float(level) * MMOL_TO_MGDL, 2)
+        return round_half_up(float(level) * MMOL_TO_MGDL, 2)
     return float(level)
 
 
@@ -52,15 +66,15 @@ def fasting_glucose_risk(mg_dl: float) -> Tuple[float, Optional[str]]:
     if g < 70.0:
         return 0.80, f"Hypoglycemia alert: fasting glucose {g:.0f} mg/dL (< 70 mg/dL)."
     if g < 80.0:
-        return round(0.15 * (80.0 - g) / 10.0, 4), None
+        return round_half_up(0.15 * (80.0 - g) / 10.0, 4), None
     if g <= 130.0:
         return 0.0, None
     if g <= 180.0:
-        return round(0.20 + 0.40 * (g - 130.0) / 50.0, 4), None
+        return round_half_up(0.20 + 0.40 * (g - 130.0) / 50.0, 4), None
     if g <= 250.0:
-        return round(0.60 + 0.30 * (g - 180.0) / 70.0, 4), None
+        return round_half_up(0.60 + 0.30 * (g - 180.0) / 70.0, 4), None
     if g < 300.0:
-        return round(0.90 + 0.10 * (g - 250.0) / 50.0, 4), None
+        return round_half_up(0.90 + 0.10 * (g - 250.0) / 50.0, 4), None
     return 1.0, f"Severe hyperglycemia alert: fasting glucose {g:.0f} mg/dL (>= 300 mg/dL)."
 
 
@@ -74,11 +88,11 @@ def postprandial_glucose_risk(mg_dl: float) -> Tuple[float, Optional[str]]:
     if g <= 140.0:
         return 0.0, None
     if g < 180.0:
-        return round(0.15 * (g - 140.0) / 40.0, 4), None
+        return round_half_up(0.15 * (g - 140.0) / 40.0, 4), None
     if g <= 250.0:
-        return round(0.35 + 0.45 * (g - 180.0) / 70.0, 4), None
+        return round_half_up(0.35 + 0.45 * (g - 180.0) / 70.0, 4), None
     if g < 300.0:
-        return round(0.80 + 0.20 * (g - 250.0) / 50.0, 4), None
+        return round_half_up(0.80 + 0.20 * (g - 250.0) / 50.0, 4), None
     return 1.0, f"Severe hyperglycemia alert: blood glucose {g:.0f} mg/dL (>= 300 mg/dL)."
 
 
@@ -88,11 +102,11 @@ def hba1c_risk(hba1c_pct: float) -> Tuple[float, Optional[str]]:
     if h < 7.0:
         return 0.0, None
     if h < 8.0:
-        return round(0.25 + 0.30 * (h - 7.0), 4), None
+        return round_half_up(0.25 + 0.30 * (h - 7.0), 4), None
     if h < 9.0:
-        return round(0.55 + 0.25 * (h - 8.0), 4), None
+        return round_half_up(0.55 + 0.25 * (h - 8.0), 4), None
     if h < 10.0:
-        return round(0.80 + 0.20 * (h - 9.0), 4), None
+        return round_half_up(0.80 + 0.20 * (h - 9.0), 4), None
     return 1.0, f"Severely elevated HbA1c ({h:.1f}% >= 10.0%): urgent clinical review advised."
 
 
@@ -119,13 +133,13 @@ def blood_pressure_risk(
             if dia_v is not None
             else 0.0
         )
-        return round(max(sys_score, dia_score), 4), None
+        return round_half_up(max(sys_score, dia_score), 4), None
     if sys_v >= 130.0 or (dia_v is not None and dia_v >= 80.0):
         sys_score = 0.30 + max(0.0, sys_v - 130.0) / 10.0 * 0.20
         dia_score = (
             0.30 + max(0.0, dia_v - 80.0) / 10.0 * 0.20 if dia_v is not None else 0.0
         )
-        return round(max(sys_score, dia_score), 4), None
+        return round_half_up(max(sys_score, dia_score), 4), None
     return 0.0, None
 
 
@@ -135,14 +149,14 @@ def bmi_risk(bmi_val: float) -> Tuple[float, Optional[str]]:
     if b < 16.0:
         return 0.85, f"Severe underweight alert: BMI {b:.1f} kg/m² (< 16.0)."
     if b < 18.5:
-        return round(0.35 + 0.50 * (18.5 - b) / 2.5, 4), None
+        return round_half_up(0.35 + 0.50 * (18.5 - b) / 2.5, 4), None
     if b < 25.0:
         return 0.0, None
     if b < 30.0:
-        return round(0.20 + 0.25 * (b - 25.0) / 5.0, 4), None
+        return round_half_up(0.20 + 0.25 * (b - 25.0) / 5.0, 4), None
     if b < 35.0:
-        return round(0.50 + 0.25 * (b - 30.0) / 5.0, 4), None
-    return round(min(0.95, 0.75 + 0.20 * min(1.0, (b - 35.0) / 10.0)), 4), None
+        return round_half_up(0.50 + 0.25 * (b - 30.0) / 5.0, 4), None
+    return round_half_up(min(0.95, 0.75 + 0.20 * min(1.0, (b - 35.0) / 10.0)), 4), None
 
 
 def symptom_risk(symptom_score_0_10: float) -> Tuple[float, Optional[str]]:
@@ -153,7 +167,7 @@ def symptom_risk(symptom_score_0_10: float) -> Tuple[float, Optional[str]]:
         if s >= 8.0
         else None
     )
-    return round(s / 10.0, 4), flag
+    return round_half_up(s / 10.0, 4), flag
 
 
 def get_cdri_category(cdri_score: float) -> str:
@@ -242,23 +256,23 @@ def evaluate_clinical_cdri(
         data_gaps.append("No recent blood pressure readings")
 
     if medication_adherence is not None:
-        sub_risks["medication_adherence"] = round(
+        sub_risks["medication_adherence"] = round_half_up(
             1.0 - float(np.clip(medication_adherence, 0.0, 1.0)), 4
         )
 
     if physical_activity is not None:
-        sub_risks["physical_activity"] = round(
+        sub_risks["physical_activity"] = round_half_up(
             1.0 - float(np.clip(physical_activity, 0.0, 1.0)), 4
         )
     else:
-        data_gaps.append("No physical activity logs in window")
+        data_gaps.append("Not enough physical activity logs yet")
 
     if dietary_behaviour is not None:
-        sub_risks["dietary_behaviour"] = round(
+        sub_risks["dietary_behaviour"] = round_half_up(
             1.0 - float(np.clip(dietary_behaviour, 0.0, 1.0)), 4
         )
     else:
-        data_gaps.append("No meal logs in window")
+        data_gaps.append("Not enough meal logs yet")
 
     if bmi is not None:
         r, flag = bmi_risk(bmi)
@@ -287,20 +301,21 @@ def evaluate_clinical_cdri(
             "sub_risks": sub_risks,
             "red_flags": red_flags,
             "data_gaps": data_gaps,
-            "completeness": round(len(sub_risks) / len(CLINICAL_WEIGHTS), 2),
+            "completeness": round_half_up(len(sub_risks) / len(CLINICAL_WEIGHTS), 2),
         }
 
     # Re-normalize weights across available indicators only
-    total_weight = sum(CLINICAL_WEIGHTS[k] for k in sub_risks)
-    cdri = sum(sub_risks[k] * (CLINICAL_WEIGHTS[k] / total_weight) for k in sub_risks)
+    total_weight = plain_sum(CLINICAL_WEIGHTS[k] for k in sub_risks)
+    cdri = plain_sum(sub_risks[k] * (CLINICAL_WEIGHTS[k] / total_weight) for k in sub_risks)
     cdri = float(np.clip(cdri, 0.0, 1.0))
 
     # Safety red-flag override: acute dangers can never produce Low/Good scores
     if red_flags:
         cdri = max(cdri, 0.70)
 
-    cdri_rounded = round(cdri, 4)
-    control_score = int(round((1.0 - cdri_rounded) * 100))
+    cdri_rounded = round_half_up(cdri, 4)
+    # Round halves up like the app does; Python's round() would turn 86.5 into 86
+    control_score = int((1.0 - cdri_rounded) * 100 + 0.5)
     if red_flags:
         control_score = min(control_score, 30)
     control_score = max(0, min(100, control_score))
@@ -317,7 +332,7 @@ def evaluate_clinical_cdri(
         "sub_risks": sub_risks,
         "red_flags": red_flags,
         "data_gaps": data_gaps,
-        "completeness": round(len(sub_risks) / len(CLINICAL_WEIGHTS), 2),
+        "completeness": round_half_up(len(sub_risks) / len(CLINICAL_WEIGHTS), 2),
     }
 
 
@@ -391,7 +406,7 @@ def calculate_cdri_score(record: dict) -> float:
         + bmi * CLINICAL_WEIGHTS["bmi"]
         + sss * CLINICAL_WEIGHTS["reported_symptoms"]
     )
-    return float(np.clip(round(weighted, 4), 0.0, 1.0))
+    return float(np.clip(round_half_up(weighted, 4), 0.0, 1.0))
 
 
 def add_cdri_to_dataframe(df: pd.DataFrame) -> pd.DataFrame:

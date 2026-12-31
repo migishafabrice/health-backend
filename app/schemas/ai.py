@@ -18,6 +18,29 @@ class ConfidenceSchema(BaseModel):
     dataGaps: List[str] = Field(default_factory=list)
 
 
+class LearningHabitSchema(BaseModel):
+    area: str  # diet | exercise | medicationAdherence
+    daysLogged: int
+    daysNeeded: int
+
+
+class TrendSchema(BaseModel):
+    direction: str  # improving | steady | worsening
+    text: str
+
+
+class ScoreBasisSchema(BaseModel):
+    """What the score rests on, so the user knows how much to trust it."""
+
+    stage: str  # early | learning | familiar
+    daysRecorded: int
+    streakDays: int
+    note: str
+    counted: List[str] = Field(default_factory=list)
+    learning: List[LearningHabitSchema] = Field(default_factory=list)
+    trends: List[TrendSchema] = Field(default_factory=list)
+
+
 class VitalSignInsightSchema(BaseModel):
     metric: str
     valueLabel: str
@@ -68,6 +91,7 @@ class AiAnalysisResultSchema(BaseModel):
     advisoryMlRiskLevel: Optional[str] = None
     redFlags: List[str] = Field(default_factory=list)
     confidence: Optional[ConfidenceSchema] = None
+    basis: Optional[ScoreBasisSchema] = None
     contributingFactors: List[str] = Field(default_factory=list)
     summary: Optional[str] = None
     selfManagement: Optional[SelfManagementSchema] = None

@@ -9,6 +9,7 @@ import pytest
 from app.core.config import settings
 from app.services import ai_service as ai_module
 from app.services.ai_service import GeminiAiService, clear_ai_cache
+from diacare_ml.cdri.cdri_calculator import evaluate_clinical_cdri
 
 
 async def _auth_user(client, username: str, password: str = "StrongPass123!"):
@@ -159,20 +160,46 @@ async def test_analytics_optimal_mmol_hba1c_lifestyle_only_and_window_scaling(cl
     assert d7["metrics"]["medication"]["applicable"] is False
     assert d7["metrics"]["medication"]["adherence"] is None
     assert d7["metrics"]["blood_pressure"]["latest_pulse"] == 68
-    assert d7["metrics"]["activity"]["who_target_minutes"] == 150.0
+    assert d7["metrics"]["activity"]["who_target_minutes"] == 128.6  # 6 days logged so far
     assert d7["metrics"]["diet"]["portion_breakdown"]["Moderate"] == 6
     # Today's log count includes glucose + bp + body + exercise + food + symptom = 6
     assert d7["daily_log_counts"][-1]["count"] == 6
 
-    # Check 30-day window scales WHO exercise target (~642.9 min, NOT stuck at 150!)
+    # A longer period does not add days from before the user started logging activity
     resp_30 = await client.get(
         f"/api/v1/analytics/summary?start_date={start_30}&end_date={today}",
         headers=headers,
     )
     assert resp_30.status_code == 200
     d30 = resp_30.json()
-    assert d30["metrics"]["activity"]["who_target_minutes"] > 600.0
-    assert d30["metrics"]["activity"]["compliance"] < 0.35
+    assert d30["metrics"]["activity"]["who_target_minutes"] == 128.6
+    assert d30["metrics"]["activity"]["compliance"] == 1.0
+
+
+@pytest.mark.anyio
+async def test_score_matches_the_app_when_no_symptoms_are_logged(client):
+    _, headers = await _auth_user(client, "no_symptoms@example.com")
+    r = await client.post(
+        "/api/v1/health/blood-pressure",
+        json={"systolic": 135, "diastolic": 75, "date_taken_on": str(date.today())},
+        headers=headers,
+    )
+    assert r.status_code == 201, r.text
+
+    resp = await client.get("/api/v1/analytics/summary", headers=headers)
+    scoring = resp.json()["scoring"]
+    # Same as ClinicalScoringService in the app: blood pressure is the only indicator
+    assert scoring["sub_risks"] == {"blood_pressure": 0.4}
+    assert scoring["control_score"] == 60
+
+
+def test_control_score_rounds_halves_up_like_the_app():
+    # These bring the CDRI to exactly 0.135, so the score is 86.5 before rounding
+    result = evaluate_clinical_cdri(
+        fasting_glucose=100.0, bmi=35.1, reported_symptoms=2.2
+    )
+    assert result["cdri_score"] == 0.135
+    assert result["control_score"] == 87
 
 
 @pytest.mark.anyio

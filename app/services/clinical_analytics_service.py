@@ -28,10 +28,20 @@ from app.models.models import (
     Profile,
     Symptom,
 )
+from app.services.personal_learning import (
+    HABIT_MIN_DAYS,
+    build_basis,
+    early_rating_label,
+    habit_days,
+    medication_adherence,
+    personal_trends,
+)
 from diacare_ml.cdri.cdri_calculator import (
     evaluate_clinical_cdri,
     is_hba1c_record,
     normalize_glucose_mgdl,
+    plain_sum,
+    round_half_up,
 )
 from diacare_ml.decision_support.recommendation_engine import generate_recommendations
 
@@ -88,13 +98,13 @@ def _bmi_category(bmi: Optional[float]) -> Optional[str]:
 
 
 def _compute_diet_compliance(
-    food_records: List[FoodIntake], window_days: int
+    food_records: List[FoodIntake], tracked_days: int
 ) -> Tuple[Optional[float], float, Dict[str, int]]:
     if not food_records:
         return None, 0.0, {"Light": 0, "Moderate": 0, "Heavy": 0}
 
     distinct_days = {r.intake_date for r in food_records if r.intake_date is not None}
-    logging_rate = min(1.0, len(distinct_days) / max(1, window_days))
+    logging_rate = round_half_up(min(1.0, len(distinct_days) / max(1, tracked_days)), 4)
 
     counts = {"Light": 0, "Moderate": 0, "Heavy": 0}
     portion_scores: List[float] = []
@@ -106,9 +116,9 @@ def _compute_diet_compliance(
         else:
             portion_scores.append(0.75)
 
-    portion_balance = sum(portion_scores) / len(portion_scores)
-    diet_score = round(0.50 * logging_rate + 0.50 * portion_balance, 4)
-    return diet_score, round(logging_rate, 4), counts
+    portion_balance = plain_sum(portion_scores) / len(portion_scores)
+    diet_score = round_half_up(0.50 * logging_rate + 0.50 * portion_balance, 4)
+    return diet_score, logging_rate, counts
 
 
 def _compute_symptom_burden(
@@ -135,7 +145,7 @@ def _compute_symptom_burden(
     # Combine peak severity (60%) and cumulative frequency burden (40%) into [0, 10]
     freq_component = min(1.0, weighted_sum / 3.0)
     combined_0_1 = min(1.0, 0.60 * max_weight + 0.40 * freq_component)
-    return round(combined_0_1 * 10.0, 2), severe_flag
+    return round_half_up(combined_0_1 * 10.0, 2), severe_flag
 
 
 class ClinicalAnalyticsService:
@@ -233,7 +243,7 @@ class ClinicalAnalyticsService:
             if is_hba1c_record(r.type_measurement, r.unit)
             and _in_window(r.date_taken_on, hba1c_lookback_start, eff_end)
         ]
-        latest_hba1c = round(float(hba1c_records[0].level), 2) if hba1c_records else None
+        latest_hba1c = round_half_up(float(hba1c_records[0].level), 2) if hba1c_records else None
 
         fasting_vals: List[float] = []
         postprandial_vals: List[float] = []
@@ -248,55 +258,63 @@ class ClinicalAnalyticsService:
             else:
                 postprandial_vals.append(mg_dl)
 
-        avg_fasting = round(sum(fasting_vals) / len(fasting_vals), 1) if fasting_vals else None
+        avg_fasting = round_half_up(plain_sum(fasting_vals) / len(fasting_vals), 1) if fasting_vals else None
         avg_postprandial = (
-            round(sum(postprandial_vals) / len(postprandial_vals), 1)
+            round_half_up(plain_sum(postprandial_vals) / len(postprandial_vals), 1)
             if postprandial_vals
             else None
         )
         avg_glucose = (
-            round(sum(all_glucose_vals) / len(all_glucose_vals), 1)
+            round_half_up(plain_sum(all_glucose_vals) / len(all_glucose_vals), 1)
             if all_glucose_vals
             else None
         )
 
         # Blood Pressure & Heart Rate (pulse)
-        avg_sys = round(sum(r.systolic for r in bp_win) / len(bp_win), 1) if bp_win else None
-        avg_dia = round(sum(r.diastolic for r in bp_win) / len(bp_win), 1) if bp_win else None
+        avg_sys = round_half_up(sum(r.systolic for r in bp_win) / len(bp_win), 1) if bp_win else None
+        avg_dia = round_half_up(sum(r.diastolic for r in bp_win) / len(bp_win), 1) if bp_win else None
         pulses = [r.pulse for r in bp_win if r.pulse is not None]
         latest_pulse = pulses[0] if pulses else None
-        avg_pulse = round(sum(pulses) / len(pulses), 1) if pulses else None
+        avg_pulse = round_half_up(sum(pulses) / len(pulses), 1) if pulses else None
 
         # BMI (use in-window latest, else latest within 180 days clearly flagged)
         bmi_lookback_start = eff_end - timedelta(days=180)
         bm_recent = bm_win or [
             r for r in bm_all if _in_window(r.measurement_date, bmi_lookback_start, eff_end)
         ]
-        latest_bmi = round(float(bm_recent[0].bmi), 1) if bm_recent else None
+        latest_bmi = round_half_up(float(bm_recent[0].bmi), 1) if bm_recent else None
 
         # Medication adherence: Not Applicable (None) if zero active prescriptions
+        # or too few days of doses logged to judge it yet
         active_rx = [m for m in mp_all if m.active]
-        med_adherence: Optional[float]
-        expected_doses = 0
-        if active_rx:
-            expected_doses = sum(max(1, int(m.frequency)) for m in active_rx) * window_days
-            med_adherence = round(min(1.0, len(mi_win) / max(1, expected_doses)), 4)
-        else:
-            med_adherence = None
+        med = medication_adherence(active_rx, mi_all, eff_start, eff_end)
+        med_adherence: Optional[float] = med["adherence"]
 
-        # Physical activity scaled to WHO 150 min/week
+        # Physical activity scaled to WHO 150 min/week, over the days the user has been logging it
+        activity_days_logged, activity_tracked_days = habit_days(
+            [r.exercise_date for r in pa_all], eff_start, eff_end
+        )
+        activity_ready = activity_days_logged >= HABIT_MIN_DAYS and activity_tracked_days > 0
         total_activity_minutes = sum(int(r.duration_minutes) for r in pa_win)
-        who_target_minutes = round(150.0 * (window_days / 7.0), 1)
+        who_target_minutes = round_half_up(
+            150.0 * ((activity_tracked_days if activity_ready else window_days) / 7.0), 1
+        )
         exercise_compliance: Optional[float] = (
-            round(min(1.0, total_activity_minutes / max(1.0, who_target_minutes)), 4)
-            if (pa_win or len(bs_win) + len(bp_win) + len(fi_win) >= 3)
+            round_half_up(min(1.0, total_activity_minutes / max(1.0, who_target_minutes)), 4)
+            if activity_ready
+            and (pa_win or len(bs_win) + len(bp_win) + len(fi_win) >= 3)
             else None
         )
 
         # Diet compliance (logging consistency + Light/Moderate/Heavy portion balance)
-        diet_score, diet_logging_rate, portion_breakdown = _compute_diet_compliance(
-            fi_win, window_days
+        diet_days_logged, diet_tracked_days = habit_days(
+            [r.intake_date for r in fi_all], eff_start, eff_end
         )
+        diet_score, diet_logging_rate, portion_breakdown = _compute_diet_compliance(
+            fi_win, diet_tracked_days
+        )
+        if diet_days_logged < HABIT_MIN_DAYS:
+            diet_score = None
 
         # Symptom burden (0.0 - 10.0)
         symptom_score_0_10, severe_symptom_flag = _compute_symptom_burden(sym_win, eff_end)
@@ -347,10 +365,57 @@ class ClinicalAnalyticsService:
             medication_adherence=med_adherence,
             dietary_behaviour=diet_score,
             physical_activity=exercise_compliance,
-            reported_symptoms=symptom_score_0_10 if sym_win else 0.0,
+            # None, not 0.0: logging no symptoms must not raise the score. The app does the same.
+            reported_symptoms=symptom_score_0_10 if sym_win else None,
             severe_symptom_flag=severe_symptom_flag,
             extra_red_flags=acute_flags,
         )
+
+        # What the score rests on, and how this period compares with the user's own past
+        habit_days_logged = {"diet": diet_days_logged, "exercise": activity_days_logged}
+        if active_rx:
+            habit_days_logged = {"medicationAdherence": med["days_logged"], **habit_days_logged}
+        glucose_history = [
+            (
+                r.date_taken_on,
+                normalize_glucose_mgdl(float(r.level), r.unit),
+                _is_fasting_reading(r.type_measurement, r.meal_relation),
+            )
+            for r in bs_all
+            if r.date_taken_on is not None and not is_hba1c_record(r.type_measurement, r.unit)
+        ]
+        basis = build_basis(
+            record_dates=(
+                [r.date_taken_on for r in bs_all]
+                + [r.date_taken_on for r in bp_all]
+                + [r.intake_date for r in fi_all]
+                + [r.exercise_date for r in pa_all]
+                + [r.intake_date for r in mi_all]
+                + [r.measurement_date for r in bm_all]
+                + [r.recorded_date for r in sym_all]
+            ),
+            end=eff_end,
+            counted=eval_result["sub_risks"],
+            habit_days_logged=habit_days_logged,
+            # An encouraging trend must never sit next to a safety alert
+            trends=[]
+            if eval_result["red_flags"]
+            else personal_trends(
+                fasting=[(d, v) for d, v, is_fasting in glucose_history if is_fasting],
+                other_glucose=[(d, v) for d, v, is_fasting in glucose_history if not is_fasting],
+                systolic=[
+                    (r.date_taken_on, float(r.systolic)) for r in bp_all if r.date_taken_on is not None
+                ],
+                start=eff_start,
+                end=eff_end,
+            ),
+        )
+        if (
+            basis["stage"] == "early"
+            and eval_result["control_score"] is not None
+            and not eval_result["red_flags"]
+        ):
+            eval_result["rating_label"] = early_rating_label(eval_result["control_score"])
 
         # Rule-based clinical explanations & recommendations aligned with exact scores
         ds_input = {
@@ -444,6 +509,7 @@ class ClinicalAnalyticsService:
                 "sub_risks": eval_result["sub_risks"],
                 "red_flags": decision_support.get("red_flags", eval_result["red_flags"]),
                 "data_gaps": eval_result["data_gaps"],
+                "basis": basis,
             },
             "metrics": {
                 "glucose": {
@@ -478,8 +544,8 @@ class ClinicalAnalyticsService:
                 "medication": {
                     "applicable": bool(active_rx),
                     "active_prescriptions": len(active_rx),
-                    "doses_taken": len(mi_win),
-                    "expected_doses": expected_doses,
+                    "doses_taken": med["taken"] if med_adherence is not None else len(mi_win),
+                    "expected_doses": med["expected"] if med_adherence is not None else None,
                     "adherence": med_adherence,
                 },
                 "body": {
@@ -510,7 +576,7 @@ class ClinicalAnalyticsService:
                 "hba1c": latest_hba1c
                 if latest_hba1c is not None
                 else (
-                    round((avg_glucose + 46.7) / 28.7, 2)
+                    round_half_up((avg_glucose + 46.7) / 28.7, 2)
                     if avg_glucose is not None
                     else None
                 ),
